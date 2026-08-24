@@ -1,0 +1,46 @@
+services:
+
+  postgres:
+    image: postgres:17
+    container_name: agenticai-postgres
+    environment:
+      POSTGRES_USER: agenticai
+      POSTGRES_PASSWORD: agenticai
+      POSTGRES_DB: agenticai
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: agenticai-ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    container_name: agenticai-backend
+    ports:
+      - "8000:8000"
+    depends_on:
+      - ollama
+      - postgres
+    environment:
+      MODEL_PROVIDER: ollama
+      MODEL_NAME: qwen3:8b
+      MODEL_BASE_URL: http://ollama:11434
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      DATABASE_URL: postgresql+psycopg://agenticai:agenticai@postgres:5432/agenticai
+    restart: "no"
+
+volumes:
+  ollama_data:
+  postgres_data:

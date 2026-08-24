@@ -1,0 +1,11 @@
+requests
+langgraph
+langchain
+langchain-ollama
+langchain-openai
+langchain-anthropic
+
+fastapi
+uvicorn
+sqlalchemy
+psycopg[binary]

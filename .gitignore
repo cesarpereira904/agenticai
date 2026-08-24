@@ -1,0 +1,26 @@
+.env
+.env.*
+!.env.example
+
+data/
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+.next/
+
+# Ollama local models and runtime data
+.ollama/
+ollama/
+**/.ollama/
+**/ollama/
+
+# Local databases / runtime storage
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+logs/
+local_ai_agent_platform_implementation_plan.pdf
