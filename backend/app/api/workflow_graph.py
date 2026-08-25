@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.db.models import Workflow, WorkflowNode, WorkflowEdge
+from app.services.workflow_graph import load_workflow_graph, replace_workflow_graph
 
 
 router = APIRouter(
@@ -64,40 +65,8 @@ def get_graph(
 ):
     get_workflow(workflow_id, db)
 
-    nodes = (
-        db.query(WorkflowNode)
-        .filter(WorkflowNode.workflow_id == workflow_id)
-        .all()
-    )
-
-    edges = (
-        db.query(WorkflowEdge)
-        .filter(WorkflowEdge.workflow_id == workflow_id)
-        .all()
-    )
-
-    return {
-        "nodes": [
-            {
-                "id": node.node_id,
-                "type": node.node_type,
-                "configuration": json.loads(node.configuration),
-                "position": {
-                    "x": node.position_x,
-                    "y": node.position_y,
-                },
-            }
-            for node in nodes
-        ],
-        "edges": [
-            {
-                "source": edge.source_node,
-                "target": edge.target_node,
-                "configuration": json.loads(edge.configuration),
-            }
-            for edge in edges
-        ],
-    }
+    workflow = get_workflow(workflow_id, db)
+    return load_workflow_graph(db, workflow, include_positions=True)
 
 
 @router.put("")
@@ -106,71 +75,17 @@ def replace_graph(
     payload: GraphUpdate,
     db: Session = Depends(get_db),
 ):
-    get_workflow(workflow_id, db)
-
-    db.query(WorkflowEdge).filter(
-        WorkflowEdge.workflow_id == workflow_id
-    ).delete(synchronize_session=False)
-
-    db.query(WorkflowNode).filter(
-        WorkflowNode.workflow_id == workflow_id
-    ).delete(synchronize_session=False)
-
-    db.flush()
-
-    for node_data in payload.nodes:
-        db.add(
-            WorkflowNode(
-                workflow_id=workflow_id,
-                node_id=node_data.node_id,
-                node_type=node_data.node_type,
-                configuration=json.dumps(
-                    node_data.configuration
-                ),
-                position_x=node_data.position_x,
-                position_y=node_data.position_y,
-            )
-        )
-
-    db.flush()
-
-    node_ids = {
-        node.node_id
-        for node in db.query(WorkflowNode)
-        .filter(WorkflowNode.workflow_id == workflow_id)
-        .all()
-    }
-
-    for edge_data in payload.edges:
-        if edge_data.source_node not in node_ids:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown source node: {edge_data.source_node}",
-            )
-
-        if edge_data.target_node not in node_ids:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown target node: {edge_data.target_node}",
-            )
-
-        db.add(
-            WorkflowEdge(
-                workflow_id=workflow_id,
-                source_node=edge_data.source_node,
-                target_node=edge_data.target_node,
-                configuration=json.dumps(
-                    edge_data.configuration
-                ),
-            )
-        )
-
-    db.commit()
+    workflow = get_workflow(workflow_id, db)
+    try:
+        result = replace_workflow_graph(db, workflow, payload.model_dump())
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return {
         "success": True,
-        "nodes": len(payload.nodes),
-        "edges": len(payload.edges),
+        **result,
     }
 
 

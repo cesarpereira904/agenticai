@@ -1,5 +1,6 @@
 from app.execution.memory import get_memory, save_message
 from app.models.registry import ModelRegistry
+from app.execution.data import stringify_input
 
 
 def execute_agent_node(
@@ -26,11 +27,13 @@ def execute_agent_node(
         "Process the input.",
     )
 
+    memory_enabled = configuration.get("memory_enabled", True)
+    configured_conversation_id = configuration.get("conversation_id") or conversation_id
     history = get_memory(
         workflow_id=workflow_id,
-        conversation_id=conversation_id,
+        conversation_id=configured_conversation_id,
         db=db,
-    )
+    ) if memory_enabled else []
 
     messages = [
         (
@@ -43,7 +46,7 @@ def execute_agent_node(
     messages.append(
         (
             "user",
-            f"{prompt}\n\nInput:\n{input_data}",
+            f"{prompt}\n\nInput:\n{stringify_input(input_data)}",
         )
     )
 
@@ -55,17 +58,20 @@ def execute_agent_node(
         else str(response)
     )
 
+    if not memory_enabled:
+        return output
+
     save_message(
         workflow_id=workflow_id,
-        conversation_id=conversation_id,
+        conversation_id=configured_conversation_id,
         role="user",
-        content=str(input_data),
+        content=stringify_input(input_data),
         db=db,
     )
 
     save_message(
         workflow_id=workflow_id,
-        conversation_id=conversation_id,
+        conversation_id=configured_conversation_id,
         role="assistant",
         content=output,
         db=db,

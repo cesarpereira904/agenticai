@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.db.models import Workflow
+from app.services.workflow_graph import load_workflow_graph, replace_workflow_graph
 
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
@@ -42,13 +43,13 @@ class WorkflowUpdate(BaseModel):
     definition: dict | None = None
 
 
-def serialize_workflow(workflow: Workflow):
+def serialize_workflow(workflow: Workflow, db: Session):
     return {
         "id": workflow.id,
         "name": workflow.name,
         "description": workflow.description,
         "active": workflow.active,
-        "definition": json.loads(workflow.definition),
+        "definition": load_workflow_graph(db, workflow),
     }
 
 
@@ -57,7 +58,7 @@ def list_workflows(db: Session = Depends(get_db)):
     workflows = db.query(Workflow).all()
 
     return [
-        serialize_workflow(workflow)
+        serialize_workflow(workflow, db)
         for workflow in workflows
     ]
 
@@ -79,7 +80,7 @@ def get_workflow(
             detail="Workflow not found",
         )
 
-    return serialize_workflow(workflow)
+    return serialize_workflow(workflow, db)
 
 
 @router.post("")
@@ -98,7 +99,12 @@ def create_workflow(
     db.commit()
     db.refresh(workflow)
 
-    return serialize_workflow(workflow)
+    if payload.definition.get("nodes"):
+        replace_workflow_graph(db, workflow, payload.definition)
+        db.commit()
+        db.refresh(workflow)
+
+    return serialize_workflow(workflow, db)
 
 
 @router.put("/{workflow_id}")
@@ -121,18 +127,18 @@ def update_workflow(
 
     updates = payload.model_dump(exclude_unset=True)
 
-    if "definition" in updates:
-        workflow.definition = json.dumps(
-            updates.pop("definition")
-        )
+    definition = updates.pop("definition", None)
 
     for key, value in updates.items():
         setattr(workflow, key, value)
 
+    if definition is not None:
+        replace_workflow_graph(db, workflow, definition)
+
     db.commit()
     db.refresh(workflow)
 
-    return serialize_workflow(workflow)
+    return serialize_workflow(workflow, db)
 
 
 @router.delete("/{workflow_id}")
@@ -164,7 +170,6 @@ def validate_workflow(
     workflow_id: int,
     db: Session = Depends(get_db),
 ):
-    from app.db.models import WorkflowEdge, WorkflowNode
     from app.execution.engine import WorkflowEngine
 
     workflow = (
@@ -179,36 +184,7 @@ def validate_workflow(
             detail="Workflow not found",
         )
 
-    nodes = (
-        db.query(WorkflowNode)
-        .filter(WorkflowNode.workflow_id == workflow_id)
-        .all()
-    )
-
-    edges = (
-        db.query(WorkflowEdge)
-        .filter(WorkflowEdge.workflow_id == workflow_id)
-        .all()
-    )
-
-    definition = {
-        "nodes": [
-            {
-                "id": node.node_id,
-                "type": node.node_type,
-                "configuration": json.loads(node.configuration),
-            }
-            for node in nodes
-        ],
-        "edges": [
-            {
-                "source": edge.source_node,
-                "target": edge.target_node,
-                "configuration": json.loads(edge.configuration),
-            }
-            for edge in edges
-        ],
-    }
+    definition = load_workflow_graph(db, workflow)
 
     try:
         engine = WorkflowEngine(definition)
@@ -234,7 +210,6 @@ def execute_workflow(
     payload: WorkflowExecute | None = None,
     db: Session = Depends(get_db),
 ):
-    from app.db.models import WorkflowEdge, WorkflowNode
     from app.execution.engine import WorkflowEngine
 
     workflow = (
@@ -249,36 +224,7 @@ def execute_workflow(
             detail="Workflow not found",
         )
 
-    nodes = (
-        db.query(WorkflowNode)
-        .filter(WorkflowNode.workflow_id == workflow_id)
-        .all()
-    )
-
-    edges = (
-        db.query(WorkflowEdge)
-        .filter(WorkflowEdge.workflow_id == workflow_id)
-        .all()
-    )
-
-    definition = {
-        "nodes": [
-            {
-                "id": node.node_id,
-                "type": node.node_type,
-                "configuration": json.loads(node.configuration),
-            }
-            for node in nodes
-        ],
-        "edges": [
-            {
-                "source": edge.source_node,
-                "target": edge.target_node,
-                "configuration": json.loads(edge.configuration),
-            }
-            for edge in edges
-        ],
-    }
+    definition = load_workflow_graph(db, workflow)
 
     try:
         engine = WorkflowEngine(definition)

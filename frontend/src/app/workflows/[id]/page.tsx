@@ -1,615 +1,114 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import {
-  ReactFlow,
-  Background,
-  Controls,
-  MiniMap,
-  useNodesState,
-  useEdgesState,
-  addEdge,
-  type Node,
-  type Edge,
-  type Connection,
-  type DragEvent,
-} from "@xyflow/react";
+import { useEffect, useState, type DragEvent } from "react";
+import { ReactFlow, Background, Controls, MiniMap, addEdge, useEdgesState, useNodesState, type Connection, type Edge, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-
-type Workflow = {
-  id: number;
-  name: string;
-  description: string | null;
-  active: boolean;
-};
-
-type GraphResponse = {
-  nodes: Array<{
-    id: string;
-    type: string;
-    configuration: Record<string, unknown>;
-    position: {
-      x: number;
-      y: number;
-    };
-  }>;
-  edges: Array<{
-    source: string;
-    target: string;
-    configuration: Record<string, unknown>;
-  }>;
-};
+import { NodeInspector } from "../../../features/workflow-builder/node-inspector";
+import { definitionByType, nodeCategories, nodeDefinitions } from "../../../features/workflow-builder/node-definitions";
+import { WorkflowNode } from "../../../features/workflow-builder/workflow-node";
 
 const API_URL = "/api/backend";
+const flowNodeTypes = { workflow: WorkflowNode };
+type Workflow = { id: number; name: string; description: string | null; active: boolean };
+type Provider = { id: number; name: string; provider_type: string };
+type GraphResponse = { nodes: Array<{ id: string; type: string; configuration: Record<string, unknown>; position: { x: number; y: number } }>; edges: Array<{ source: string; target: string; configuration: Record<string, unknown> }> };
+type Execution = { success: boolean; error?: string; results?: Record<string, { status: string; output: unknown; message?: string }> };
 
-const nodeTypes = [
-  "Trigger",
-  "AI Agent",
-  "LLM",
-  "Condition",
-  "Loop",
-  "HTTP",
-  "Browser",
-  "Database",
-  "Set",
-  "Log",
-];
-
-function toNodeType(label: string) {
-  return label
-    .toLowerCase()
-    .replace("ai agent", "agent")
-    .replace(" ", "_");
+function preview(value: unknown) {
+  if (value && typeof value === "object" && "text" in value) return String((value as { text: unknown }).text);
+  if (typeof value === "string") return value;
+  return JSON.stringify(value, null, 2);
 }
 
-export default function WorkflowEditor({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function WorkflowEditor({ params }: { params: Promise<{ id: string }> }) {
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedNode, setSelectedNode] = useState<Node | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [executionResult, setExecutionResult] = useState<unknown>(null);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [executionInput, setExecutionInput] = useState("");
-  const [showExecution, setShowExecution] = useState(false);
-  const [nodePrompt, setNodePrompt] = useState("");
-  const [providerId, setProviderId] = useState("");
-  const [memoryEnabled, setMemoryEnabled] = useState(true);
-  const [conversationId, setConversationId] = useState("default");
-  const [triggerType, setTriggerType] = useState("manual");
-  const [providers, setProviders] = useState<
-    Array<{ id: number; name: string; provider_type: string }>
-  >([]);
+  const [execution, setExecution] = useState<Execution | null>(null);
+  const [showDebug, setShowDebug] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     async function load() {
       const { id } = await params;
-
-      const [workflowResponse, graphResponse, providersResponse] =
-        await Promise.all([
-          fetch(`${API_URL}/workflows/${id}`),
-          fetch(`${API_URL}/workflows/${id}/graph`),
-          fetch(`${API_URL}/providers`),
-        ]);
-
-      const workflowData = await workflowResponse.json();
-      const graphData: GraphResponse = await graphResponse.json();
-      const providersData = await providersResponse.json();
-
-      setWorkflow(workflowData);
-      setProviders(providersData);
-
-      setNodes(
-        graphData.nodes.map((node) => ({
-          id: node.id,
-          type: "default",
-          position: node.position,
-          data: {
-            label: node.type,
-            ...node.configuration,
-          },
-        })),
-      );
-
-      setEdges(
-        graphData.edges.map((edge, index) => ({
-          id: `edge-${index}`,
-          source: edge.source,
-          target: edge.target,
-        })),
-      );
-
+      const [workflowResponse, graphResponse, providersResponse] = await Promise.all([fetch(`${API_URL}/workflows/${id}`), fetch(`${API_URL}/workflows/${id}/graph`), fetch(`${API_URL}/providers`)]);
+      if (!workflowResponse.ok || !graphResponse.ok) { setLoading(false); return; }
+      const graph: GraphResponse = await graphResponse.json();
+      setWorkflow(await workflowResponse.json()); setProviders(await providersResponse.json());
+      setNodes(graph.nodes.map((node) => ({ id: node.id, type: "workflow", position: node.position, data: { nodeType: node.type, ...node.configuration, status: "idle" } })));
+      setEdges(graph.edges.map((edge, index) => ({ id: `edge-${index}`, source: edge.source, target: edge.target })));
       setLoading(false);
     }
-
     load();
-  }, [params, setNodes, setEdges]);
+  }, [params, setEdges, setNodes]);
 
-  function onConnect(connection: Connection) {
-    setEdges((currentEdges) =>
-      addEdge(connection, currentEdges),
-    );
+  const selectedNode = nodes.find((node) => node.id === selectedNodeId) || null;
+  const selectedDefinition = selectedNode ? definitionByType[String(selectedNode.data.nodeType)] : null;
+
+  function updateSelectedConfiguration(key: string, value: unknown) {
+    if (!selectedNodeId) return;
+    setNodes((current) => current.map((node) => node.id === selectedNodeId ? { ...node, data: { ...node.data, [key]: value } } : node));
   }
 
-  async function runWorkflow() {
-    const { id } = await params;
+  function addNode(type: string, position = { x: 260, y: 180 }) {
+    const definition = definitionByType[type];
+    const node: Node = { id: `${type}-${Date.now()}`, type: "workflow", position, data: { nodeType: type, ...definition.defaultConfiguration, status: "idle" } };
+    setNodes((current) => [...current, node]); setSelectedNodeId(node.id);
+  }
 
-    setRunning(true);
-    setExecutionResult(null);
-    setShowExecution(true);
+  function onDragStart(event: DragEvent<HTMLButtonElement>, type: string) {
+    event.dataTransfer.setData("application/agenticai-node", type); event.dataTransfer.effectAllowed = "move";
+  }
 
-    const response = await fetch(
-      `${API_URL}/workflows/${id}/execute`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          input: executionInput,
-        }),
-      },
-    );
-
-    const result = await response.json();
-
-    setExecutionResult(result);
-    setRunning(false);
+  function onDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault(); const type = event.dataTransfer.getData("application/agenticai-node");
+    if (!definitionByType[type]) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    addNode(type, { x: event.clientX - bounds.left, y: event.clientY - bounds.top });
   }
 
   async function saveWorkflow() {
-    const { id } = await params;
-
-    setSaving(true);
-    setSaved(false);
-
-    await fetch(`${API_URL}/workflows/${id}/graph`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        nodes: nodes.map((node) => ({
-          node_id: node.id,
-          node_type: toNodeType(String(node.data.label)),
-          configuration: {
-            provider_id: node.data.provider_id
-              ? Number(node.data.provider_id)
-              : undefined,
-            prompt: node.data.prompt || undefined,
-          },
-          position_x: node.position.x,
-          position_y: node.position.y,
-        })),
-        edges: edges.map((edge) => ({
-          source_node: edge.source,
-          target_node: edge.target,
-          configuration: {},
-        })),
-      }),
-    });
-
-    setSaving(false);
-    setSaved(true);
-
-    setTimeout(() => setSaved(false), 2000);
+    const { id } = await params; setSaving(true); setNotice("");
+    const response = await fetch(`${API_URL}/workflows/${id}/graph`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      nodes: nodes.map((node) => { const { nodeType, status, ...configuration } = node.data; return { node_id: node.id, node_type: nodeType, configuration, position_x: node.position.x, position_y: node.position.y }; }),
+      edges: edges.map((edge) => ({ source_node: edge.source, target_node: edge.target, configuration: {} })),
+    }) });
+    setSaving(false); setNotice(response.ok ? "Saved" : "Could not save workflow");
   }
 
-  function onDragStart(
-    event: DragEvent<HTMLDivElement>,
-    nodeLabel: string,
-  ) {
-    event.dataTransfer.setData(
-      "application/agenticai-node",
-      nodeLabel,
-    );
-    event.dataTransfer.effectAllowed = "move";
+  async function runWorkflow() {
+    const { id } = await params; setRunning(true); setExecution(null); setShowDebug(false);
+    setNodes((current) => current.map((node) => ({ ...node, data: { ...node.data, status: "running" } })));
+    try {
+      const response = await fetch(`${API_URL}/workflows/${id}/execute`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input: executionInput }) });
+      const result: Execution = await response.json(); setExecution(result);
+      setNodes((current) => current.map((node) => ({ ...node, data: { ...node.data, status: result.success ? result.results?.[node.id]?.status || "idle" : "error" } })));
+    } catch {
+      setExecution({ success: false, error: "The workflow could not be started." }); setNodes((current) => current.map((node) => ({ ...node, data: { ...node.data, status: "error" } })));
+    } finally { setRunning(false); }
   }
 
-  function onDragOver(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-  }
+  const completedResults = execution?.results ? Object.values(execution.results).filter((result) => result.status === "completed") : [];
+  const output = completedResults.at(-1)?.output;
+  if (loading) return <main className="builder-loading">Loading workflow builder...</main>;
+  if (!workflow) return <main className="builder-loading">Workflow not found.</main>;
 
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-
-    const nodeLabel = event.dataTransfer.getData(
-      "application/agenticai-node",
-    );
-
-    if (!nodeLabel) {
-      return;
-    }
-
-    const bounds = event.currentTarget.getBoundingClientRect();
-
-    const position = {
-      x: event.clientX - bounds.left,
-      y: event.clientY - bounds.top,
-    };
-
-    const nodeType = toNodeType(nodeLabel);
-
-    const newNode: Node = {
-      id: `${nodeType}-${Date.now()}`,
-      type: "default",
-      position,
-      data: {
-        label: nodeLabel,
-      },
-    };
-
-    setNodes((currentNodes) => [
-      ...currentNodes,
-      newNode,
-    ]);
-
-    setSelectedNode(newNode);
-    setNodePrompt("");
-    setProviderId("");
-  }
-
-  if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        Loading workflow...
-      </main>
-    );
-  }
-
-  if (!workflow) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        Workflow not found.
-      </main>
-    );
-  }
-
-  return (
-    <main className="flex h-screen flex-col bg-gray-50">
-      <header className="flex h-16 items-center justify-between border-b bg-white px-6">
-        <div>
-          <h1 className="font-semibold">{workflow.name}</h1>
-          <p className="text-xs text-gray-500">
-            {workflow.description || "No description"}
-          </p>
-        </div>
-
-        <div className="flex gap-2">
-          <button
-            onClick={saveWorkflow}
-            disabled={saving}
-            className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50"
-          >
-            {saving ? "Saving..." : saved ? "Saved" : "Save"}
-          </button>
-
-          <button
-            onClick={runWorkflow}
-            disabled={running}
-            className="rounded-lg bg-black px-4 py-2 text-sm text-white disabled:opacity-50"
-          >
-            {running ? "Running..." : "Run"}
-          </button>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        <aside className="w-64 border-r bg-white p-4">
-          <h2 className="mb-4 text-sm font-semibold">
-            Nodes
-          </h2>
-
-          <div className="space-y-2">
-            {nodeTypes.map((node) => (
-              <div
-                key={node}
-                draggable
-                onDragStart={(event) =>
-                  onDragStart(event, node)
-                }
-                className="cursor-grab rounded-lg border bg-white p-3 text-sm shadow-sm active:cursor-grabbing"
-              >
-                {node}
-              </div>
-            ))}
-          </div>
-        </aside>
-
-        <section
-          className="min-w-0 flex-1"
-          onDragOver={onDragOver}
-          onDrop={onDrop}
-        >
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onNodeClick={(_, node) => {
-              setSelectedNode(node);
-              setNodePrompt(
-                String(node.data.prompt || ""),
-              );
-              setProviderId(
-                String(node.data.provider_id || ""),
-              );
-              setTriggerType(
-                String(node.data.trigger_type || "manual"),
-              );
-            }}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            fitView
-          >
-            <Background />
-            <Controls />
-            <MiniMap />
-          </ReactFlow>
-        </section>
-
-        <aside className="w-72 border-l bg-white p-4">
-          <h2 className="text-sm font-semibold">
-            Configuration
-          </h2>
-
-          <div className="mt-6">
-            <label className="text-xs font-medium text-gray-500">
-              Execution input
-            </label>
-
-            <textarea
-              value={executionInput}
-              onChange={(event) =>
-                setExecutionInput(event.target.value)
-              }
-              className="mt-1 h-28 w-full rounded-lg border p-2 text-sm"
-              placeholder="Enter workflow input..."
-            />
-          </div>
-
-          {!selectedNode ? (
-            <p className="mt-2 text-sm text-gray-500">
-              Select a node to configure it.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-4">
-              <div>
-                <label className="text-xs font-medium text-gray-500">
-                  Node
-                </label>
-                <div className="mt-1 rounded-lg border bg-gray-50 p-2 text-sm">
-                  {String(selectedNode.data.label)}
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-gray-500">
-                  Node ID
-                </label>
-                <div className="mt-1 rounded-lg border bg-gray-50 p-2 text-sm">
-                  {selectedNode.id}
-                </div>
-              </div>
-
-              {toNodeType(String(selectedNode.data.label)) === "trigger" && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-xs font-medium text-gray-500">
-                      Trigger type
-                    </label>
-
-                    <select
-                      value={triggerType}
-                      onChange={(event) =>
-                        setTriggerType(event.target.value)
-                      }
-                      className="mt-1 w-full rounded-lg border p-2 text-sm"
-                    >
-                      <option value="manual">Manual</option>
-                      <option value="schedule">Schedule</option>
-                      <option value="webhook">Webhook</option>
-                    </select>
-                  </div>
-
-                  <button
-                    onClick={() => {
-                      setNodes((currentNodes) =>
-                        currentNodes.map((node) =>
-                          node.id === selectedNode.id
-                            ? {
-                                ...node,
-                                data: {
-                                  ...node.data,
-                                  trigger_type: triggerType,
-                                },
-                              }
-                            : node,
-                        ),
-                      );
-
-                      setSelectedNode((current) =>
-                        current
-                          ? {
-                              ...current,
-                              data: {
-                                ...current.data,
-                                trigger_type: triggerType,
-                              },
-                            }
-                          : current,
-                      );
-                    }}
-                    className="w-full rounded-lg bg-black px-4 py-2 text-sm text-white"
-                  >
-                    Apply
-                  </button>
-                </div>
-              )}
-
-              {toNodeType(String(selectedNode.data.label)) === "agent" && (
-                <>
-                  <div>
-                    <label className="text-xs font-medium text-gray-500">
-                      Provider ID
-                    </label>
-
-                    <select
-                      value={providerId}
-                      onChange={(event) =>
-                        setProviderId(event.target.value)
-                      }
-                      className="mt-1 w-full rounded-lg border p-2 text-sm"
-                    >
-                      <option value="">Select a provider</option>
-                      {providers.map((provider) => (
-                        <option
-                          key={provider.id}
-                          value={provider.id}
-                        >
-                          {provider.name} ({provider.provider_type})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={memoryEnabled}
-                        onChange={(event) =>
-                          setMemoryEnabled(event.target.checked)
-                        }
-                      />
-                      Enable memory
-                    </label>
-                  </div>
-
-                  {memoryEnabled && (
-                    <div>
-                      <label className="text-xs font-medium text-gray-500">
-                        Conversation ID
-                      </label>
-
-                      <input
-                        value={conversationId}
-                        onChange={(event) =>
-                          setConversationId(event.target.value)
-                        }
-                        className="mt-1 w-full rounded-lg border p-2 text-sm"
-                        placeholder="default"
-                      />
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="text-xs font-medium text-gray-500">
-                      Prompt
-                    </label>
-
-                    <textarea
-                      value={nodePrompt}
-                      onChange={(event) =>
-                        setNodePrompt(event.target.value)
-                      }
-                      className="mt-1 h-32 w-full rounded-lg border p-2 text-sm"
-                      placeholder="Enter the agent instructions..."
-                    />
-                  </div>
-
-                  <button
-                    onClick={() => {
-                      setNodes((currentNodes) =>
-                        currentNodes.map((node) =>
-                          node.id === selectedNode.id
-                            ? {
-                                ...node,
-                                data: {
-                                  ...node.data,
-                                  provider_id: providerId,
-                                  prompt: nodePrompt,
-                                },
-                              }
-                            : node,
-                        ),
-                      );
-
-                      setSelectedNode((current) =>
-                        current
-                          ? {
-                              ...current,
-                              data: {
-                                ...current.data,
-                                provider_id: providerId,
-                                prompt: nodePrompt,
-                                memory_enabled: memoryEnabled,
-                                conversation_id: conversationId,
-                              },
-                            }
-                          : current,
-                      );
-                    }}
-                    className="w-full rounded-lg bg-black px-4 py-2 text-sm text-white"
-                  >
-                    Apply
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
-
-        </aside>
-      </div>
-
-      {showExecution && (
-        <section className="h-64 border-t bg-white">
-          <div className="flex items-center justify-between border-b px-5 py-3">
-            <div>
-              <h2 className="text-sm font-semibold">
-                Execution
-              </h2>
-              <p className="text-xs text-gray-500">
-                {running
-                  ? "Workflow is running..."
-                  : executionResult
-                    ? "Execution completed"
-                    : "Ready to run"}
-              </p>
-            </div>
-
-            <button
-              onClick={() => setShowExecution(false)}
-              className="text-sm text-gray-500 hover:text-gray-900"
-            >
-              Close
-            </button>
-          </div>
-
-          <div className="h-48 overflow-auto p-4">
-            {running ? (
-              <div className="text-sm text-gray-500">
-                Running workflow...
-              </div>
-            ) : executionResult ? (
-              <pre className="rounded-lg bg-gray-50 p-4 text-xs">
-                {JSON.stringify(executionResult, null, 2)}
-              </pre>
-            ) : (
-              <div className="text-sm text-gray-500">
-                No execution yet.
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-    </main>
-  );
+  return <main className="builder-shell">
+    <header className="builder-header"><div><a href="/">AgenticAI</a><span> / </span><strong>{workflow.name}</strong><p>{workflow.description || "Build an automation by connecting steps."}</p></div><div><button className="button button--secondary" onClick={saveWorkflow} disabled={saving}>{saving ? "Saving..." : notice || "Save workflow"}</button><button className="button" onClick={runWorkflow} disabled={running || nodes.length === 0}>{running ? "Running..." : "Run workflow"}</button></div></header>
+    <div className="builder-layout">
+      <aside className="node-palette"><div><h2>Build your workflow</h2><p>Drag a step onto the canvas, then connect its handles.</p></div>{nodeCategories.map((category) => <section key={category}><h3>{category}</h3>{nodeDefinitions.filter((node) => node.category === category).map((definition) => <button key={definition.type} draggable onDragStart={(event) => onDragStart(event, definition.type)} onClick={() => addNode(definition.type)} className={`palette-node palette-node--${category.toLowerCase()}`}><span>{definition.icon}</span><div><b>{definition.label}</b><small>{definition.description}</small></div></button>)}</section>)}</aside>
+      <section className="canvas" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
+        {nodes.length === 0 && <div className="canvas-empty"><span>01</span><h2>Start with a Trigger</h2><p>Add a Trigger, then connect it to an AI Agent or Local LLM. Use the input box on the right to test the workflow.</p><button className="button" onClick={() => addNode("trigger", { x: 200, y: 180 })}>Add Trigger</button></div>}
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={flowNodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={(connection: Connection) => setEdges((current) => addEdge(connection, current))} onNodeClick={(_, node) => setSelectedNodeId(node.id)} onPaneClick={() => setSelectedNodeId(null)} fitView><Background gap={20} size={1} /><Controls /><MiniMap /></ReactFlow>
+      </section>
+      <aside className="builder-inspector"><section className="run-input"><h2>Test input</h2><textarea value={executionInput} onChange={(event) => setExecutionInput(event.target.value)} placeholder="Type input for a manual run..." /><small>This becomes the Trigger output.</small></section>{selectedNode && selectedDefinition ? <NodeInspector definition={selectedDefinition} configuration={selectedNode.data} providers={providers} onChange={updateSelectedConfiguration} /> : <div className="inspector-placeholder"><h2>Select a step</h2><p>Choose a node to understand its inputs, outputs, and settings.</p></div>}</aside>
+    </div>
+    <section className="execution-panel"><div className="execution-panel__head"><div><h2>Execution</h2><p>{running ? "Running each step..." : execution ? execution.success ? "Workflow completed" : "Workflow needs attention" : "Run the workflow to see each step's output."}</p></div>{execution && <button className="link-button" onClick={() => setShowDebug((current) => !current)}>{showDebug ? "Hide debug data" : "Show debug data"}</button>}</div><div className="execution-panel__body">{running ? <span className="execution-state">Running workflow...</span> : execution?.error ? <div className="execution-error">{execution.error}</div> : execution ? <><div className="output-preview"><b>Latest output</b><pre>{preview(output)}</pre></div>{showDebug && <pre className="debug-output">{JSON.stringify(execution, null, 2)}</pre>}</> : <span className="execution-state">No execution yet.</span>}</div></section>
+  </main>;
 }

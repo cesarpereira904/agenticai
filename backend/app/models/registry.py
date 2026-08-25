@@ -12,6 +12,8 @@ class ModelRegistry:
     def get_model(
         provider_id: int,
         db: Session,
+        temperature: float | int | None = None,
+        max_tokens: int | None = None,
     ):
         provider = (
             db.query(ModelProviderConfig)
@@ -31,12 +33,16 @@ class ModelRegistry:
             return OllamaProvider(
                 model=provider.model,
                 base_url=provider.base_url or "http://ollama:11434",
+                temperature=temperature,
+                max_tokens=max_tokens,
             ).get_model()
 
         if provider.provider_type == "anthropic":
             return AnthropicProvider(
                 model=provider.model,
                 api_key=provider.api_key,
+                temperature=temperature,
+                max_tokens=max_tokens,
             ).get_model()
 
         if provider.provider_type == "openai_compatible":
@@ -44,6 +50,8 @@ class ModelRegistry:
                 model=provider.model,
                 base_url=provider.base_url or "",
                 api_key=provider.api_key or "not-needed",
+                temperature=temperature,
+                max_tokens=max_tokens,
             ).get_model()
 
         raise ValueError(

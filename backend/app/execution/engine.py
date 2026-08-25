@@ -124,6 +124,15 @@ class WorkflowEngine:
             if node_type == "trigger":
                 output = input_data
 
+            elif node_type == "llm":
+                from app.execution.nodes.llm import execute_llm_node
+
+                output = execute_llm_node(
+                    configuration=configuration,
+                    input_data=node_input,
+                    db=db,
+                )
+
             elif node_type == "set":
                 output = configuration.get("value")
 
