@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, String
+from sqlalchemy import Boolean, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -6,6 +6,14 @@ from app.db.database import Base
 
 class ModelProviderConfig(Base):
     __tablename__ = "model_providers"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_type",
+            "model",
+            "base_url",
+            name="uq_model_providers_identity",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(
         primary_key=True,
@@ -141,5 +149,86 @@ class WorkflowMemory(Base):
 
     content: Mapped[str] = mapped_column(
         String,
+        nullable=False,
+    )
+
+
+class Connection(Base):
+    __tablename__ = "connections"
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True,
+        autoincrement=True,
+    )
+
+    connector_type: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    display_name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(50),
+        default="disconnected",
+        nullable=False,
+    )
+
+    connection_metadata: Mapped[str] = mapped_column(
+        "metadata",
+        String,
+        default="{}",
+        nullable=False,
+    )
+
+
+class ConnectionCredential(Base):
+    __tablename__ = "connection_credentials"
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True,
+        autoincrement=True,
+    )
+
+    connection_id: Mapped[int] = mapped_column(
+        nullable=False,
+    )
+
+    encrypted_data: Mapped[str] = mapped_column(
+        String,
+        nullable=False,
+    )
+
+
+class OAuthState(Base):
+    __tablename__ = "oauth_states"
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True,
+        autoincrement=True,
+    )
+
+    state: Mapped[str] = mapped_column(
+        String(200),
+        unique=True,
+        nullable=False,
+    )
+
+    connector_type: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    expires_at: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    used: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
         nullable=False,
     )

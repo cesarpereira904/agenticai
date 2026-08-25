@@ -1,5 +1,7 @@
 from collections import defaultdict, deque
 
+from app.execution.nodes.gmail import execute_gmail_node
+
 
 class WorkflowEngine:
 
@@ -74,6 +76,7 @@ class WorkflowEngine:
         for edge in self.edges:
             if edge["target"] == node_id:
                 source_result = results.get(edge["source"])
+
                 if source_result:
                     inputs.append(source_result["output"])
 
@@ -89,7 +92,13 @@ class WorkflowEngine:
             if edge["source"] == node_id
         ]
 
-    def execute(self, input_data=None, db=None, workflow_id=None, conversation_id=None):
+    def execute(
+        self,
+        input_data=None,
+        db=None,
+        workflow_id=None,
+        conversation_id=None,
+    ):
         self.validate()
 
         results = {}
@@ -130,6 +139,12 @@ class WorkflowEngine:
                 output = execute_llm_node(
                     configuration=configuration,
                     input_data=node_input,
+                    db=db,
+                )
+
+            elif node_type == "gmail":
+                output = execute_gmail_node(
+                    configuration=configuration,
                     db=db,
                 )
 

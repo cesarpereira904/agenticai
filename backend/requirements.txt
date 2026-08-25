@@ -11,3 +11,10 @@ sqlalchemy
 psycopg[binary]
 pytest
 httpx
+
+cryptography
+
+google-auth
+google-auth-oauthlib
+
+requests

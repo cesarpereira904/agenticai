@@ -38,6 +38,10 @@ services:
       MODEL_BASE_URL: http://ollama:11434
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI}
       DATABASE_URL: postgresql+psycopg://agenticai:agenticai@postgres:5432/agenticai
     restart: "no"
 

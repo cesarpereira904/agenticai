@@ -17,8 +17,8 @@ def execute_agent_node(
             "Agent node requires provider_id"
         )
 
-    model = ModelRegistry.get_model(
-        provider_id=provider_id,
+    model = ModelRegistry.get_model_for_configuration(
+        configuration=configuration,
         db=db,
     )
 

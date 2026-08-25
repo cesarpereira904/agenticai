@@ -61,12 +61,21 @@ export default function Home() {
             </p>
           </div>
 
-          <button
-            onClick={createWorkflow}
-            className="rounded-lg bg-black px-4 py-2 text-sm font-medium text-white"
-          >
-            + New workflow
-          </button>
+          <div className="flex items-center gap-3">
+            <a
+              href="/connections"
+              className="rounded-lg border bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Connections
+            </a>
+
+            <button
+              onClick={createWorkflow}
+              className="rounded-lg bg-black px-4 py-2 text-sm font-medium text-white"
+            >
+              + New workflow
+            </button>
+          </div>
         </div>
       </header>
 

@@ -14,8 +14,8 @@ def execute_llm_node(
             "LLM node requires provider_id"
         )
 
-    model = ModelRegistry.get_model(
-        provider_id=provider_id,
+    model = ModelRegistry.get_model_for_configuration(
+        configuration=configuration,
         db=db,
         temperature=configuration.get("temperature", 0),
         max_tokens=configuration.get("max_tokens", 1024),

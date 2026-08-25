@@ -17,6 +17,7 @@ export type ConfigField = {
   max?: number;
   step?: number;
   options?: Array<{ label: string; value: string }>;
+  connectionType?: "provider" | "connector";
 };
 
 export type NodeDefinition = {
@@ -69,7 +70,7 @@ export const nodeDefinitions: NodeDefinition[] = [
       max_tokens: 1024,
     },
     configurationSchema: [
-      { key: "provider_id", label: "Model provider", type: "connection-picker", description: "Choose the model configured in Providers." },
+      { key: "provider_id", label: "Model provider", type: "connection-picker", connectionType: "provider", description: "Choose the model configured in Providers." },
       { key: "system_prompt", label: "System instructions", type: "textarea", placeholder: "You are a concise assistant." },
       { key: "user_prompt", label: "Prompt", type: "textarea", placeholder: "Summarize this: {input}", description: "Use {input} to insert the previous node output." },
       { key: "temperature", label: "Temperature", type: "number", min: 0, max: 2, step: 0.1, description: "Lower values are more consistent." },
@@ -87,7 +88,7 @@ export const nodeDefinitions: NodeDefinition[] = [
     icon: "AG",
     defaultConfiguration: { provider_id: "", prompt: "Process the input.", memory_enabled: true, conversation_id: "default" },
     configurationSchema: [
-      { key: "provider_id", label: "Model provider", type: "connection-picker" },
+      { key: "provider_id", label: "Model provider", type: "connection-picker", connectionType: "provider" },
       { key: "prompt", label: "Instructions", type: "textarea", placeholder: "Review the input and return the important points." },
       { key: "memory_enabled", label: "Enable conversation memory", type: "toggle", description: "Store and reuse messages for this conversation." },
       { key: "conversation_id", label: "Conversation ID", type: "text", placeholder: "default", description: "Messages with the same ID share memory." },
@@ -116,6 +117,47 @@ export const nodeDefinitions: NodeDefinition[] = [
     configurationSchema: [],
     input: "A collection",
     output: "Loop result",
+  },
+  {
+    type: "gmail",
+    label: "Get emails",
+    description: "Reads emails from a connected Gmail account.",
+    category: "Data",
+    icon: "GM",
+    defaultConfiguration: {
+      connection_id: "",
+      time_range: "today",
+      max_emails: 20,
+    },
+    configurationSchema: [
+      {
+        key: "connection_id",
+        label: "Gmail account",
+        type: "connection-picker",
+        connectionType: "connector",
+        description: "Choose the Gmail account AgenticAI should read.",
+      },
+      {
+        key: "time_range",
+        label: "Emails from",
+        type: "select",
+        options: [
+          { label: "Today", value: "today" },
+          { label: "Last 24 hours", value: "last_24_hours" },
+        ],
+      },
+      {
+        key: "max_emails",
+        label: "Maximum emails",
+        type: "number",
+        min: 1,
+        max: 100,
+        step: 1,
+        description: "Maximum number of emails to retrieve.",
+      },
+    ],
+    input: "Optional upstream input",
+    output: "{ emails: Email[], count: number }",
   },
   {
     type: "set",
