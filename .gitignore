@@ -24,3 +24,6 @@ ollama/
 *.log
 logs/
 local_ai_agent_platform_implementation_plan.pdf
+
+# Working strategy docs (kept local)
+*.pdf
